@@ -161,14 +161,25 @@ async function uniqueName(fid,base,exceptId){
   name=`${base}_${++n}.jpg`;
  }
 }
-async function savePhoto(rec){ // 檔名：電費_YYYYMM.jpg
- const fid=await folderId(),base=`${TYPES[rec.type]}_${rec.period_end.slice(0,7).replace('-','')}`;
+const subCache={};
+async function subFolder(parent,name){ // 找不到就建立
+ const key=parent+'/'+name;if(subCache[key])return subCache[key];
+ const f=await find(`name='${esc(name)}' and '${parent}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+ let id=f[0]?.id;
+ if(!id){const r=await df(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,parents:[parent],mimeType:'application/vnd.google-apps.folder'})});id=(await r.json()).id}
+ return subCache[key]=id;
+}
+async function savePhoto(rec){ // 帳單系統/Photo/電費/電費_YYYYMM.jpg
+ const root=await folderId(),dir=await subFolder(await subFolder(root,'Photo'),TYPES[rec.type]);
+ const base=`${TYPES[rec.type]}_${rec.period_end.slice(0,7).replace('-','')}`;
  if(pendingBlob){
-  const name=await uniqueName(fid,base,'');
-  rec.photo=(await multipart({name,parents:[fid]},pendingBlob)).id;pendingBlob=null;
+  const name=await uniqueName(dir,base,'');
+  rec.photo=(await multipart({name,parents:[dir]},pendingBlob)).id;pendingBlob=null;
  }else if(rec.photo){
-  const name=await uniqueName(fid,base,rec.photo);
-  await df(`${API}/${rec.photo}?fields=id`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+  const name=await uniqueName(dir,base,rec.photo);
+  const cur=(await (await df(`${API}/${rec.photo}?fields=parents`)).json()).parents||[];
+  const mv=cur.includes(dir)?'':`&addParents=${dir}&removeParents=${cur.join(',')}`; // 類別改變時搬到對應資料夾
+  await df(`${API}/${rec.photo}?fields=id${mv}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
  }
 }
 async function photoURL(id){const r=await df(`${API}/${id}?alt=media`);return URL.createObjectURL(await r.blob())}
