@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>帳單整理</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"PingFang TC",sans-serif;background:#f3f4f6;color:#111;padding-bottom:70px}
+header{background:#2563eb;color:#fff;padding:12px 16px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+header button{background:#fff3;color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:14px}
+main{padding:12px;max-width:900px;margin:auto}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0001}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat b{display:block;font-size:22px}.stat span{color:#666;font-size:13px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd}
+nav button{flex:1;padding:14px 4px;border:0;background:none;font-size:14px}nav .on{color:#2563eb;font-weight:700}
+input,select,button.btn{font-size:16px;padding:9px;border:1px solid #ccc;border-radius:8px;width:100%;margin:4px 0}
+button.btn{background:#2563eb;color:#fff;border:0}button.btn.sec{background:#e5e7eb;color:#111}button.btn.del{background:#dc2626}
+button:disabled{opacity:.5}
+label{font-size:13px;color:#555}.row{display:flex;gap:8px}.row>*{flex:1}
+.item{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
+.tag{font-size:12px;padding:2px 8px;border-radius:99px;color:#fff}
+.hide{display:none}.warn{background:#fef3c7;padding:8px;border-radius:8px;font-size:13px;margin-bottom:8px}
+img.prev{max-width:100%;border-radius:8px}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#111d;color:#fff;padding:8px 14px;border-radius:8px;display:none;z-index:9;max-width:90%}
+</style></head><body>
+<header><span>🧾 帳單整理</span><button id="auth">登入 Google</button></header>
+<div id="toast"></div>
+<main>
+<div id="login-warn" class="warn hide">請先到「⚙️ 設定」填入 Google Client ID，再按右上角「登入 Google」。</div>
+
+<section id="v-dash">
+ <div class="card"><div class="grid" id="stats"></div></div>
+ <div class="card"><b>每月金額走勢</b><canvas id="c1"></canvas></div>
+ <div class="card"><b>用量走勢</b><select id="utype"></select><canvas id="c2"></canvas></div>
+ <div class="card"><b>年度比較（金額）</b><canvas id="c3"></canvas></div>
+ <div class="card"><b>類別占比（近 12 個月）</b><canvas id="c4"></canvas></div>
+</section>
+
+<section id="v-list" class="hide">
+ <div class="card"><select id="ftype"></select><div id="list"></div></div>
+</section>
+
+<section id="v-add" class="hide">
+ <div class="card">
+  <div id="nokey" class="warn hide">尚未設定 Gemini API Key，無法自動辨識，仍可手動輸入。</div>
+  <label>拍照或選擇帳單照片</label>
+  <input type="file" id="file" accept="image/*">
+  <div id="status"></div>
+  <img id="prev" class="prev hide">
+ </div>
+ <div class="card">
+  <input type="hidden" id="f-id"><input type="hidden" id="f-photo">
+  <label>類別</label><select id="f-type"></select>
+  <div class="row"><div><label>期間起</label><input type="date" id="f-ps"></div><div><label>期間訖 *</label><input type="date" id="f-pe"></div></div>
+  <div class="row"><div><label id="l-usage">用量</label><input type="number" step="any" id="f-usage"></div><div><label>單位</label><input id="f-unit"></div></div>
+  <div id="w-hh" class="hide"><label>公共分攤戶數</label><input type="number" step="1" id="f-hh">
+   <div class="row"><div><label>流動電費</label><input type="number" step="any" id="f-flow"></div><div><label>公共設施電費</label><input type="number" step="any" id="f-pub"></div></div></div>
+  <div class="row"><div><label id="l-amount">金額 (NT$)</label><input type="number" step="any" id="f-amount"></div><div><label>繳費期限</label><input type="date" id="f-due"></div></div>
+  <button class="btn" id="save">儲存</button>
+  <button class="btn sec" id="reset">清除</button>
+ </div>
+</section>
+
+<section id="v-set" class="hide">
+ <div class="card">
+  <b>設定</b>（只存在這台裝置的瀏覽器，不會上傳）
+  <p><label>Google OAuth Client ID</label><input id="s-client" placeholder="xxxx.apps.googleusercontent.com"></p>
+  <p><label>Gemini API Key</label><input id="s-key" type="password" placeholder="AQ.… 或 AIza…"></p>
+  <p><label>Gemini 模型</label><input id="s-model"></p>
+  <p><label>雲端硬碟資料夾名稱</label><input id="s-folder"></p>
+  <button class="btn" id="s-save">儲存設定</button>
+  <p style="font-size:13px;color:#666">資料夾由本程式在雲端硬碟根目錄建立，之後你可以在 Drive 裡自行搬到 Programming 底下，不影響使用。</p>
+ </div>
+</section>
+</main>
+<nav>
+ <button data-v="dash" class="on">📊 總覽</button><button data-v="list">📋 帳單</button>
+ <button data-v="add">➕ 新增</button><button data-v="set">⚙️ 設定</button>
+</nav>
+
+<script>
+/* ========== 設定 ========== */
+const TYPES={electricity:'電費',water:'水費',gas:'瓦斯費',other:'其他'};
+const COLORS={electricity:'#f59e0b',water:'#3b82f6',gas:'#ef4444',other:'#6b7280'};
+const S={get:k=>localStorage.getItem('bt_'+k)||'',set:(k,v)=>localStorage.setItem('bt_'+k,v)};
+const cfg=()=>({client:S.get('client'),key:S.get('key'),model:S.get('model')||'gemini-3.5-flash-lite',folder:S.get('folder')||'帳單系統'});
+const $=id=>document.getElementById(id);
+let bills=[],charts={},pendingBlob=null;
+const ym=b=>b.period_end.slice(0,7);
+const money=n=>'NT$ '+Math.round(n).toLocaleString();
+function toast(m,ms=3000){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',ms)}
+
+/* ========== Google 登入（只要求 drive.file：僅能存取本程式建立的檔案） ========== */
+let token=null,tokenExp=0,tc=null,tcClient='';
+function initAuth(){
+ const c=cfg().client;if(!c||!window.google?.accounts)return false;
+ if(tc&&tcClient===c)return true;
+ tc=google.accounts.oauth2.initTokenClient({client_id:c,scope:'https://www.googleapis.com/auth/drive.file',callback:()=>{}});tcClient=c;return true;
+}
+function getToken(interactive=true){
+ if(token&&Date.now()<tokenExp-60000)return Promise.resolve(token);
+ return new Promise((res,rej)=>{
+  if(!initAuth())return rej(new Error('請先在「設定」填入 Client ID'));
+  tc.callback=r=>{if(r.error)return rej(new Error(r.error));token=r.access_token;tokenExp=Date.now()+r.expires_in*1000;S.set('signed','1');updAuth();res(token)};
+  tc.error_callback=e=>rej(new Error(e.type||'登入失敗'));
+  tc.requestAccessToken({prompt:S.get('signed')?'':'consent'});
+ });
+}
+function updAuth(){$('auth').textContent=token?'已登入 ✓':'登入 Google';$('login-warn').classList.toggle('hide',!!cfg().client&&true)}
+$('auth').onclick=async()=>{try{await getToken();await loadBills();toast('已登入')}catch(e){toast('登入失敗：'+e.message)}};
+
+/* ========== Drive ========== */
+async function df(url,opt={}){
+ const t=await getToken();
+ const r=await fetch(url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+t}});
+ if(!r.ok)throw new Error('Drive '+r.status+': '+(await r.text()).slice(0,200));
+ return r;
+}
+const API='https://www.googleapis.com/drive/v3/files',UP='https://www.googleapis.com/upload/drive/v3/files';
+const esc=s=>s.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
+async function find(q){const r=await df(`${API}?q=${encodeURIComponent(q)}&fields=files(id,name)&spaces=drive&pageSize=50`);return (await r.json()).files}
+async function folderId(){
+ const name=cfg().folder;
+ if(S.get('fid')&&S.get('fname')===name)return S.get('fid');
+ let f=await find(`name='${esc(name)}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+ let id=f[0]?.id;
+ if(!id){const r=await df(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,mimeType:'application/vnd.google-apps.folder'})});id=(await r.json()).id}
+ S.set('fid',id);S.set('fname',name);S.set('dbid','');return id;
+}
+async function multipart(meta,blob,method='POST',id=''){
+ const b='----bt'+Date.now(),parts=[`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${b}\r\nContent-Type: ${blob.type||'application/json'}\r\n\r\n`,blob,`\r\n--${b}--`];
+ const r=await df(`${UP}${id?'/'+id:''}?uploadType=multipart&fields=id,name`,{method,headers:{'Content-Type':'multipart/related; boundary='+b},body:new Blob(parts)});
+ return r.json();
+}
+async function dbId(){
+ if(S.get('dbid'))return S.get('dbid');
+ const fid=await folderId();
+ const f=await find(`name='bills.json' and '${fid}' in parents and trashed=false`);
+ if(f[0]){S.set('dbid',f[0].id);return f[0].id}
+ return '';
+}
+async function readBills(){
+ const id=await dbId();if(!id)return [];
+ return (await (await df(`${API}/${id}?alt=media`)).json());
+}
+async function writeBills(list){
+ const blob=new Blob([JSON.stringify(list,null,1)],{type:'application/json'});
+ let id=await dbId();
+ if(id)await multipart({},blob,'PATCH',id);
+ else{const fid=await folderId();id=(await multipart({name:'bills.json',parents:[fid]},blob)).id;S.set('dbid',id)}
+}
+async function uniqueName(fid,base,exceptId){
+ let name=`${base}.jpg`,n=1;
+ while(true){
+  const f=await find(`name='${esc(name)}' and '${fid}' in parents and trashed=false`);
+  if(!f.length||f.every(x=>x.id==exceptId))return name;
+  name=`${base}_${++n}.jpg`;
+ }
+}
+async function savePhoto(rec){ // 檔名：電費_YYYYMM.jpg
+ const fid=await folderId(),base=`${TYPES[rec.type]}_${rec.period_end.slice(0,7).replace('-','')}`;
+ if(pendingBlob){
+  const name=await uniqueName(fid,base,'');
+  rec.photo=(await multipart({name,parents:[fid]},pendingBlob)).id;pendingBlob=null;
+ }else if(rec.photo){
+  const name=await uniqueName(fid,base,rec.photo);
+  await df(`${API}/${rec.photo}?fields=id`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+ }
+}
+async function photoURL(id){const r=await df(`${API}/${id}?alt=media`);return URL.createObjectURL(await r.blob())}
+
+/* ========== Gemini（瀏覽器直接呼叫） ========== */
+const PROMPT=`這是台灣的帳單照片（台電電費、自來水公司水費、瓦斯公司瓦斯費或其他）。
+請擷取欄位並以 JSON 回覆：
+type: electricity/water/gas/other
+period_start, period_end: 計費期間，格式 YYYY-MM-DD（民國年請換算成西元）
+usage: 用量（數字。電費請填「經常度數」；水=度或噸、瓦斯=度或m3）
+unit: 用量單位
+public_households: 僅電費，帳單上的「公共分攤戶數」（整數），沒有則 null
+flow_fee: 僅電費，「流動電費」金額
+public_fee: 僅電費，「公共設施電費」金額
+電費的 amount 請填「總電費」（應繳總金額）
+amount: 應繳總金額（數字，新台幣）
+due_date: 繳費期限 YYYY-MM-DD
+看不到的欄位填 null。不要輸出個人姓名與地址。`;
+const N={type:'NUMBER',nullable:true},T={type:'STRING',nullable:true};
+const SCHEMA={type:'OBJECT',properties:{type:{type:'STRING',enum:Object.keys(TYPES)},period_start:T,period_end:T,usage:N,unit:T,public_households:N,flow_fee:N,public_fee:N,amount:N,due_date:T},required:['type']};
+async function extract(b64){
+ const c=cfg();if(!c.key)throw new Error('尚未設定 Gemini API Key');
+ const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${c.model}:generateContent`,{method:'POST',
+  headers:{'Content-Type':'application/json','x-goog-api-key':c.key},
+  body:JSON.stringify({contents:[{parts:[{text:PROMPT},{inline_data:{mime_type:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',responseSchema:SCHEMA,temperature:0}})});
+ if(!r.ok)throw new Error(`Gemini ${r.status}: ${(await r.text()).slice(0,200)}`);
+ return JSON.parse((await r.json()).candidates[0].content.parts[0].text);
+}
+
+/* ========== 資料載入 / 畫面 ========== */
+async function loadBills(){
+ bills=(await readBills()).sort((a,b)=>a.period_end.localeCompare(b.period_end));
+ render();
+}
+function fillSelects(){
+ for(const id of ['f-type','ftype','utype']){
+  const s=$(id),v=s.value;
+  s.innerHTML=(id=='ftype'?'<option value="">全部類別</option>':'')+Object.entries(TYPES).map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
+  s.value=v||(id=='utype'?'electricity':s.value);
+ }
+}
+function months(from,to){const o=[];let [y,m]=from.split('-').map(Number);while(`${y}-${String(m).padStart(2,'0')}`<=to){o.push(`${y}-${String(m).padStart(2,'0')}`);if(++m>12){m=1;y++}}return o}
+function mk(id,cfg){charts[id]&&charts[id].destroy();charts[id]=new Chart($(id),cfg)}
+function render(){renderDash();renderList();$('nokey').classList.toggle('hide',!!cfg().key)}
+function renderDash(){
+ if(!bills.length){$('stats').innerHTML='<span>還沒有資料，請到「新增」上傳帳單。</span>';Object.values(charts).forEach(c=>c.destroy());charts={};return}
+ const last=ym(bills[bills.length-1]),first=ym(bills[0]),ms=months(first,last);
+ const thisYear=last.slice(0,4);
+ const yTot=bills.filter(b=>ym(b).startsWith(thisYear)).reduce((s,b)=>s+(b.amount||0),0);
+ const mAvg=bills.reduce((s,b)=>s+(b.amount||0),0)/ms.length;
+ const latest=Object.keys(TYPES).map(t=>{const x=[...bills].reverse().find(b=>b.type==t);return x?`<div class="stat"><b>${money(x.amount||0)}</b><span>最近${TYPES[t]}（${ym(x)}）</span></div>`:''}).join('');
+ $('stats').innerHTML=`<div class="stat"><b>${money(yTot)}</b><span>${thisYear} 年累計</span></div><div class="stat"><b>${money(mAvg)}</b><span>平均每月總支出</span></div>${latest}`;
+ const types=Object.keys(TYPES).filter(t=>bills.some(b=>b.type==t));
+ mk('c1',{type:'line',data:{labels:ms,datasets:types.map(t=>({label:TYPES[t],borderColor:COLORS[t],backgroundColor:COLORS[t],spanGaps:true,tension:.25,
+  data:ms.map(m=>{const x=bills.filter(b=>b.type==t&&ym(b)==m);return x.length?x.reduce((s,b)=>s+(b.amount||0),0):null})}))},options:{interaction:{mode:'index',intersect:false}}});
+ const ut=$('utype').value,ub=bills.filter(b=>b.type==ut&&b.usage!=null);
+ mk('c2',{type:'bar',data:{labels:ub.map(ym),datasets:[{label:`${TYPES[ut]}${ut=='electricity'?'經常度數':'用量'} (${ub.length?ub[0].unit||'':''})`,data:ub.map(b=>b.usage),backgroundColor:COLORS[ut]}]}});
+ const years=[...new Set(bills.map(b=>ym(b).slice(0,4)))];
+ mk('c3',{type:'bar',data:{labels:years,datasets:types.map(t=>({label:TYPES[t],backgroundColor:COLORS[t],data:years.map(y=>bills.filter(b=>b.type==t&&ym(b).startsWith(y)).reduce((s,b)=>s+(b.amount||0),0))}))},options:{scales:{x:{stacked:true},y:{stacked:true}}}});
+ const from12=ms.slice(-12)[0];
+ mk('c4',{type:'doughnut',data:{labels:types.map(t=>TYPES[t]),datasets:[{backgroundColor:types.map(t=>COLORS[t]),data:types.map(t=>bills.filter(b=>b.type==t&&ym(b)>=from12).reduce((s,b)=>s+(b.amount||0),0))}]}});
+}
+$('utype').onchange=renderDash;
+function renderList(){
+ const f=$('ftype').value;
+ $('list').innerHTML=[...bills].reverse().filter(b=>!f||b.type==f).map(b=>`
+ <div class="item" onclick="edit('${b.id}')"><div><span class="tag" style="background:${COLORS[b.type]}">${TYPES[b.type]}</span> ${b.period_end}
+ <div style="color:#666;font-size:13px">${b.type=='electricity'&&(b.flow_fee!=null||b.public_fee!=null)?'流動 '+(b.flow_fee??'-')+' ｜ 公共設施 '+(b.public_fee??'-')+'<br>':''}${b.usage!=null?(b.type=='electricity'?'經常度數 ':'')+b.usage+' '+(b.unit||''):''}${b.public_households!=null?' ｜ 公共分攤 '+b.public_households+' 戶':''} ${b.photo?'📷':''}</div></div><b>${b.amount!=null?money(b.amount):'-'}</b></div>`).join('')||'無資料';
+}
+$('ftype').onchange=renderList;
+
+/* ========== 表單 ========== */
+function fill(b){
+ $('f-id').value=b.id||'';$('f-photo').value=b.photo||'';
+ $('f-type').value=b.type||'electricity';$('f-ps').value=b.period_start||'';$('f-pe').value=b.period_end||'';
+ $('f-usage').value=b.usage??'';$('f-hh').value=b.public_households??'';$('f-flow').value=b.flow_fee??'';$('f-pub').value=b.public_fee??'';
+ $('f-unit').value=b.unit||'';syncType();$('f-amount').value=b.amount??'';$('f-due').value=b.due_date||'';
+}
+function syncType(){const e=$('f-type').value=='electricity';$('l-usage').textContent=e?'經常度數':'用量';$('l-amount').textContent=e?'總電費 (NT$)':'金額 (NT$)';$('w-hh').classList.toggle('hide',!e);if(e&&!$('f-unit').value)$('f-unit').value='度'}
+$('f-type').onchange=syncType;
+function reset(){fill({});pendingBlob=null;$('prev').classList.add('hide');$('status').textContent='';$('file').value='';$('del')&&$('del').remove()}
+$('reset').onclick=reset;
+async function edit(id){
+ const b=bills.find(x=>x.id==id);pendingBlob=null;fill(b);show('add');
+ $('prev').classList.add('hide');
+ if(b.photo)photoURL(b.photo).then(u=>{$('prev').src=u;$('prev').classList.remove('hide')}).catch(()=>{});
+ if(!$('del')){const d=document.createElement('button');d.id='del';d.className='btn del';d.textContent='刪除';
+  d.onclick=async()=>{if(!confirm('確定刪除？（照片檔會保留在雲端硬碟）'))return;
+   try{await getToken();const cur=await readBills();await writeBills(cur.filter(x=>x.id!=$('f-id').value));reset();await loadBills();show('list')}catch(e){toast(e.message)}};
+  $('reset').after(d)}
+}
+const num=v=>v===''||v==null?null:Number(v);
+$('save').onclick=async()=>{
+ const btn=$('save');
+ try{
+  await getToken(); // 先在點擊事件內取得授權（避免被手機瀏覽器擋彈窗）
+  const el=$('f-type').value=='electricity';
+  const rec={id:$('f-id').value||null,type:$('f-type').value,period_start:$('f-ps').value||null,period_end:$('f-pe').value,
+   usage:num($('f-usage').value),unit:$('f-unit').value||null,public_households:el?num($('f-hh').value):null,
+   flow_fee:el?num($('f-flow').value):null,public_fee:el?num($('f-pub').value):null,amount:num($('f-amount').value),
+   due_date:$('f-due').value||null,photo:$('f-photo').value||null};
+  if(!rec.period_end)return toast('請填「期間訖」');
+  btn.disabled=true;btn.textContent='儲存中…';
+  await savePhoto(rec);
+  const cur=await readBills();  // 讀最新版本再寫，避免多裝置互相覆蓋
+  if(rec.id)for(let i=0;i<cur.length;i++){if(cur[i].id==rec.id)cur[i]=rec}
+  else{rec.id=Math.random().toString(36).slice(2,10);cur.push(rec)}
+  await writeBills(cur);
+  reset();await loadBills();show('dash');toast('已儲存');
+ }catch(e){toast('儲存失敗：'+e.message,6000)}
+ finally{btn.disabled=false;btn.textContent='儲存'}
+};
+function shrink(file,max=1600){return new Promise(res=>{const im=new Image();im.onload=()=>{const s=Math.min(1,max/Math.max(im.width,im.height));
+ const c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+ c.toBlob(b=>res({blob:b,url:c.toDataURL('image/jpeg',.85)}),'image/jpeg',.85)};im.src=URL.createObjectURL(file)})}
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;
+ const {blob,url}=await shrink(f);$('prev').src=url;$('prev').classList.remove('hide');
+ $('status').textContent='⏳ 辨識中…';
+ try{const r=await extract(url.split(',')[1]);
+  fill({...r,id:'',photo:''});pendingBlob=blob;$('status').textContent='✅ 辨識完成，請確認後儲存';
+ }catch(err){pendingBlob=blob;$('status').textContent='❌ '+err.message+'（仍可手動填寫並儲存）'}
+};
+
+/* ========== 設定頁 / 導覽 ========== */
+function loadSettings(){const c=cfg();$('s-client').value=c.client;$('s-key').value=c.key;$('s-model').value=c.model;$('s-folder').value=c.folder}
+$('s-save').onclick=()=>{
+ S.set('client',$('s-client').value.trim());S.set('key',$('s-key').value.trim());
+ S.set('model',$('s-model').value.trim());
+ const old=S.get('folder')||'帳單系統',nw=$('s-folder').value.trim()||'帳單系統';
+ S.set('folder',nw);if(old!==nw){S.set('fid','');S.set('dbid','')}
+ token=null;tc=null;updAuth();render();toast('設定已儲存，請按右上角登入')
+};
+function show(v){for(const s of ['dash','list','add','set'])$('v-'+s).classList.toggle('hide',s!=v);
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v==v));if(v=='set')loadSettings()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{if(b.dataset.v=='add')reset();show(b.dataset.v)});
+
+fillSelects();updAuth();render();
+if(!cfg().client)show('set');
+window.addEventListener('load',()=>{ // 之前登入過就嘗試自動恢復；被瀏覽器擋住時改按登入鈕
+ setTimeout(()=>{if(cfg().client&&S.get('signed'))getToken().then(loadBills).catch(()=>toast('請按右上角「登入 Google」'))},800);
+});
+</script></body></html>
