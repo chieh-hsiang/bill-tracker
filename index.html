@@ -23,6 +23,9 @@ button:disabled{opacity:.5}
 label{font-size:13px;color:#555}.row{display:flex;gap:8px}.row>*{flex:1}
 .item{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
 .tag{font-size:12px;padding:2px 8px;border-radius:99px;color:#fff}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.pill{padding:5px 10px;border-radius:99px;border:1px solid #d1d5db;background:#f9fafb;color:#374151;font-size:13px;cursor:pointer}.pill.on{background:#2563eb;color:#fff;border-color:#2563eb}
+.card-hd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.chk{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#555;cursor:pointer}.chk input{width:auto;margin:0}
 .hide{display:none}.warn{background:#fef3c7;padding:8px;border-radius:8px;font-size:13px;margin-bottom:8px}
 img.prev{max-width:100%;border-radius:8px}
 #toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#111d;color:#fff;padding:8px 14px;border-radius:8px;display:none;z-index:9;max-width:90%}
@@ -34,10 +37,19 @@ img.prev{max-width:100%;border-radius:8px}
 
 <section id="v-dash">
  <div class="card"><div class="grid" id="stats"></div></div>
- <div class="card"><b>每月金額走勢</b><canvas id="c1"></canvas></div>
+ <div class="card"><b>每月金額走勢</b>
+  <div class="pills" id="c1-filter">
+   <button class="pill on" data-f="util">水電瓦斯</button>
+   <button class="pill" data-f="community">社區管理費</button>
+   <button class="pill" data-f="all">全部</button>
+   <button class="pill" data-f="electricity">電費</button>
+   <button class="pill" data-f="water">水費</button>
+   <button class="pill" data-f="gas">瓦斯費</button>
+  </div>
+  <canvas id="c1"></canvas></div>
  <div class="card"><b>用量走勢</b><select id="utype"></select><canvas id="c2"></canvas></div>
  <div class="card"><b>年度比較（金額）</b><canvas id="c3"></canvas></div>
- <div class="card"><b>類別占比（近 12 個月）</b><canvas id="c4"></canvas></div>
+ <div class="card"><div class="card-hd"><b>類別占比（近 12 個月）</b><label class="chk"><input type="checkbox" id="c4-cm"> 含社區管理費</label></div><canvas id="c4"></canvas></div>
 </section>
 
 <section id="v-list" class="hide">
@@ -99,7 +111,7 @@ const COLORS={electricity:'#f59e0b',water:'#3b82f6',gas:'#ef4444',community:'#10
 const S={get:k=>localStorage.getItem('bt_'+k)||'',set:(k,v)=>localStorage.setItem('bt_'+k,v)};
 const cfg=()=>({client:S.get('client'),key:S.get('key'),model:S.get('model')||'gemini-3.5-flash-lite',folder:S.get('folder')||'帳單系統'});
 const $=id=>document.getElementById(id);
-let bills=[],charts={},pendingBlob=null;
+let bills=[],charts={},pendingBlob=null,c1Filter='util';
 const ym=b=>b.period_end.slice(0,7);
 const money=n=>'NT$ '+Math.round(n).toLocaleString();
 function toast(m,ms=3000){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._t);t._t=setTimeout(()=>t.style.display='none',ms)}
@@ -230,7 +242,7 @@ async function loadBills(){
 function fillSelects(){
  for(const id of ['f-type','ftype','utype']){
   const s=$(id),v=s.value;
-  s.innerHTML=(id=='ftype'?'<option value="">全部類別</option>':'')+Object.entries(TYPES).map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
+  s.innerHTML=(id=='ftype'?'<option value="">全部類別</option>':'')+Object.entries(TYPES).filter(([k])=>id!='utype'||k!='community').map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
   s.value=v||(id=='utype'?'electricity':s.value);
  }
 }
@@ -246,16 +258,18 @@ function renderDash(){
  const latest=Object.keys(TYPES).map(t=>{const x=[...bills].reverse().find(b=>b.type==t);return x?`<div class="stat"><b>${money(x.amount||0)}</b><span>最近${TYPES[t]}（${ym(x)}）</span></div>`:''}).join('');
  $('stats').innerHTML=`<div class="stat"><b>${money(yTot)}</b><span>${thisYear} 年累計</span></div><div class="stat"><b>${money(mAvg)}</b><span>平均每月總支出</span></div>${latest}`;
  const types=Object.keys(TYPES).filter(t=>bills.some(b=>b.type==t));
- mk('c1',{type:'line',data:{labels:ms,datasets:types.map(t=>({label:TYPES[t],borderColor:COLORS[t],backgroundColor:COLORS[t],spanGaps:true,tension:.25,
-  data:ms.map(m=>{const x=bills.filter(b=>b.type==t&&ym(b)==m);return x.length?x.reduce((s,b)=>s+(b.amount||0),0):null})}))},options:{interaction:{mode:'index',intersect:false}}});
+ const c1Types=c1Filter=='all'?types:c1Filter=='util'?types.filter(t=>['electricity','water','gas'].includes(t)):types.filter(t=>t==c1Filter);
+ mk('c1',{type:'line',data:{labels:ms,datasets:c1Types.map(t=>({label:TYPES[t],borderColor:COLORS[t],backgroundColor:COLORS[t],spanGaps:true,tension:.25,
+  data:ms.map(m=>{const x=bills.filter(b=>b.type==t&&ym(b)==m);return x.length?x.reduce((s,b)=>s+(b.amount||0),0):null})}))},options:{interaction:{mode:'index',intersect:false},scales:{y:{beginAtZero:true}}}});
  const ut=$('utype').value,ub=bills.filter(b=>b.type==ut&&b.usage!=null);
  mk('c2',{type:'bar',data:{labels:ub.map(ym),datasets:[{label:`${TYPES[ut]}${ut=='electricity'?'經常度數':'用量'} (${ub.length?ub[0].unit||'':''})`,data:ub.map(b=>b.usage),backgroundColor:COLORS[ut]}]}});
  const years=[...new Set(bills.map(b=>ym(b).slice(0,4)))];
  mk('c3',{type:'bar',data:{labels:years,datasets:types.map(t=>({label:TYPES[t],backgroundColor:COLORS[t],data:years.map(y=>bills.filter(b=>b.type==t&&ym(b).startsWith(y)).reduce((s,b)=>s+(b.amount||0),0))}))},options:{scales:{x:{stacked:true},y:{stacked:true}}}});
- const from12=ms.slice(-12)[0];
- mk('c4',{type:'doughnut',data:{labels:types.map(t=>TYPES[t]),datasets:[{backgroundColor:types.map(t=>COLORS[t]),data:types.map(t=>bills.filter(b=>b.type==t&&ym(b)>=from12).reduce((s,b)=>s+(b.amount||0),0))}]}});
+ const from12=ms.slice(-12)[0],c4Types=$('c4-cm').checked?types:types.filter(t=>t!='community');
+ mk('c4',{type:'doughnut',data:{labels:c4Types.map(t=>TYPES[t]),datasets:[{backgroundColor:c4Types.map(t=>COLORS[t]),data:c4Types.map(t=>bills.filter(b=>b.type==t&&ym(b)>=from12).reduce((s,b)=>s+(b.amount||0),0))}]}});
 }
-$('utype').onchange=renderDash;
+$('utype').onchange=$('c4-cm').onchange=renderDash;
+document.querySelectorAll('#c1-filter .pill').forEach(b=>b.onclick=()=>{c1Filter=b.dataset.f;document.querySelectorAll('#c1-filter .pill').forEach(x=>x.classList.toggle('on',x==b));renderDash()});
 function renderList(){
  const f=$('ftype').value;
  $('list').innerHTML=[...bills].reverse().filter(b=>!f||b.type==f).map(b=>`
