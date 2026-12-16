@@ -63,7 +63,10 @@ img.prev{max-width:100%;border-radius:8px}
   <input type="hidden" id="f-id"><input type="hidden" id="f-photo">
   <label>類別</label><select id="f-type"></select>
   <div class="row"><div><label>期間起</label><input type="date" id="f-ps"></div><div><label>期間訖 *</label><input type="date" id="f-pe"></div></div>
-  <div class="row"><div><label id="l-usage">用量</label><input type="number" step="any" id="f-usage"></div><div><label>單位</label><input id="f-unit"></div></div>
+  <div class="row" id="w-usage"><div><label id="l-usage">用量</label><input type="number" step="any" id="f-usage"></div><div><label>單位</label><input id="f-unit"></div></div>
+  <div id="w-cm" class="hide">
+   <div class="row"><div><label>房屋管理費</label><input type="number" step="any" id="f-house"></div><div><label>機車車位清潔費</label><input type="number" step="any" id="f-moto"></div></div>
+   <label>汽車車位清潔費</label><input type="number" step="any" id="f-car"></div>
   <div id="w-hh" class="hide">
    <div class="row"><div><label>流動電費</label><input type="number" step="any" id="f-flow"></div><div><label>公共設施電費</label><input type="number" step="any" id="f-pub"></div></div></div>
   <div class="row"><div><label id="l-amount">金額 (NT$)</label><input type="number" step="any" id="f-amount"></div><div><label>繳費期限</label><input type="date" id="f-due"></div></div>
@@ -91,8 +94,8 @@ img.prev{max-width:100%;border-radius:8px}
 
 <script>
 /* ========== 設定 ========== */
-const TYPES={electricity:'電費',water:'水費',gas:'瓦斯費',other:'其他'};
-const COLORS={electricity:'#f59e0b',water:'#3b82f6',gas:'#ef4444',other:'#6b7280'};
+const TYPES={electricity:'電費',water:'水費',gas:'瓦斯費',community:'社區管理費',other:'其他'};
+const COLORS={electricity:'#f59e0b',water:'#3b82f6',gas:'#ef4444',community:'#10b981',other:'#6b7280'};
 const S={get:k=>localStorage.getItem('bt_'+k)||'',set:(k,v)=>localStorage.setItem('bt_'+k,v)};
 const cfg=()=>({client:S.get('client'),key:S.get('key'),model:S.get('model')||'gemini-3.5-flash-lite',folder:S.get('folder')||'帳單系統'});
 const $=id=>document.getElementById(id);
@@ -194,18 +197,22 @@ async function photoURL(id){const r=await df(`${API}/${id}?alt=media`);return UR
 /* ========== Gemini（瀏覽器直接呼叫） ========== */
 const PROMPT=`這是台灣的帳單照片（台電電費、自來水公司水費、瓦斯公司瓦斯費或其他）。
 請擷取欄位並以 JSON 回覆：
-type: electricity/water/gas/other
+type: electricity/water/gas/community/other（community=社區管理費單）
 period_start, period_end: 計費期間，格式 YYYY-MM-DD（民國年請換算成西元）
 usage: 用量（數字。電費請填「經常度數」；水=度或噸、瓦斯=度或m3）
 unit: 用量單位
 flow_fee: 僅電費，「流動電費」金額
 public_fee: 僅電費，「公共設施電費」金額
+house_fee: 僅社區管理費，「房屋管理費」金額
+moto_fee: 僅社區管理費，「機車車位清潔費」金額
+car_fee: 僅社區管理費，「汽車車位清潔費」金額
+社區管理費的 amount 請填總金額
 電費的 amount 請填「總電費」（應繳總金額）
 amount: 應繳總金額（數字，新台幣）
 due_date: 繳費期限 YYYY-MM-DD
 看不到的欄位填 null。不要輸出個人姓名與地址。`;
 const N={type:'NUMBER',nullable:true},T={type:'STRING',nullable:true};
-const SCHEMA={type:'OBJECT',properties:{type:{type:'STRING',enum:Object.keys(TYPES)},period_start:T,period_end:T,usage:N,unit:T,flow_fee:N,public_fee:N,amount:N,due_date:T},required:['type']};
+const SCHEMA={type:'OBJECT',properties:{type:{type:'STRING',enum:Object.keys(TYPES)},period_start:T,period_end:T,usage:N,unit:T,flow_fee:N,public_fee:N,house_fee:N,moto_fee:N,car_fee:N,amount:N,due_date:T},required:['type']};
 async function extract(b64){
  const c=cfg();if(!c.key)throw new Error('尚未設定 Gemini API Key');
  const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${c.model}:generateContent`,{method:'POST',
@@ -253,7 +260,7 @@ function renderList(){
  const f=$('ftype').value;
  $('list').innerHTML=[...bills].reverse().filter(b=>!f||b.type==f).map(b=>`
  <div class="item" onclick="edit('${b.id}')"><div><span class="tag" style="background:${COLORS[b.type]}">${TYPES[b.type]}</span> ${b.period_end}
- <div style="color:#666;font-size:13px">${b.type=='electricity'&&(b.flow_fee!=null||b.public_fee!=null)?'流動 '+(b.flow_fee??'-')+' ｜ 公共設施 '+(b.public_fee??'-')+'<br>':''}${b.usage!=null?(b.type=='electricity'?'經常度數 ':'')+b.usage+' '+(b.unit||''):''} ${b.photo?'📷':''}</div></div><b>${b.amount!=null?money(b.amount):'-'}</b></div>`).join('')||'無資料';
+ <div style="color:#666;font-size:13px">${b.type=='community'?'房屋 '+(b.house_fee??'-')+' ｜ 機車清潔 '+(b.moto_fee??'-')+' ｜ 汽車清潔 '+(b.car_fee??'-')+'<br>':''}${b.type=='electricity'&&(b.flow_fee!=null||b.public_fee!=null)?'流動 '+(b.flow_fee??'-')+' ｜ 公共設施 '+(b.public_fee??'-')+'<br>':''}${b.usage!=null?(b.type=='electricity'?'經常度數 ':'')+b.usage+' '+(b.unit||''):''} ${b.photo?'📷':''}</div></div><b>${b.amount!=null?money(b.amount):'-'}</b></div>`).join('')||'無資料';
 }
 $('ftype').onchange=renderList;
 
@@ -261,10 +268,10 @@ $('ftype').onchange=renderList;
 function fill(b){
  $('f-id').value=b.id||'';$('f-photo').value=b.photo||'';
  $('f-type').value=b.type||'electricity';$('f-ps').value=b.period_start||'';$('f-pe').value=b.period_end||'';
- $('f-usage').value=b.usage??'';$('f-flow').value=b.flow_fee??'';$('f-pub').value=b.public_fee??'';
+ $('f-usage').value=b.usage??'';$('f-flow').value=b.flow_fee??'';$('f-house').value=b.house_fee??'';$('f-moto').value=b.moto_fee??'';$('f-car').value=b.car_fee??'';$('f-pub').value=b.public_fee??'';
  $('f-unit').value=b.unit||'';syncType();$('f-amount').value=b.amount??'';$('f-due').value=b.due_date||'';
 }
-function syncType(){const e=$('f-type').value=='electricity';$('l-usage').textContent=e?'經常度數':'用量';$('l-amount').textContent=e?'總電費 (NT$)':'金額 (NT$)';$('w-hh').classList.toggle('hide',!e);if(e&&!$('f-unit').value)$('f-unit').value='度'}
+function syncType(){const t=$('f-type').value,e=t=='electricity',c=t=='community';$('l-usage').textContent=e?'經常度數':'用量';$('l-amount').textContent=e?'總電費 (NT$)':c?'總金額 (NT$)':'金額 (NT$)';$('w-hh').classList.toggle('hide',!e);$('w-cm').classList.toggle('hide',!c);$('w-usage').classList.toggle('hide',c);if(e&&!$('f-unit').value)$('f-unit').value='度'}
 $('f-type').onchange=syncType;
 function reset(){fill({});pendingBlob=null;$('mask-card').classList.add('hide');$('prev').classList.add('hide');$('status').textContent='';$('file').value='';$('del')&&$('del').remove()}
 $('reset').onclick=reset;
@@ -282,9 +289,9 @@ $('save').onclick=async()=>{
  const btn=$('save');
  try{
   await getToken(); // 先在點擊事件內取得授權（避免被手機瀏覽器擋彈窗）
-  const el=$('f-type').value=='electricity';
+  const el=$('f-type').value=='electricity',cm=$('f-type').value=='community';
   const rec={id:$('f-id').value||null,type:$('f-type').value,period_start:$('f-ps').value||null,period_end:$('f-pe').value,
-   usage:num($('f-usage').value),unit:$('f-unit').value||null,flow_fee:el?num($('f-flow').value):null,public_fee:el?num($('f-pub').value):null,amount:num($('f-amount').value),
+   usage:cm?null:num($('f-usage').value),unit:cm?null:$('f-unit').value||null,house_fee:cm?num($('f-house').value):null,moto_fee:cm?num($('f-moto').value):null,car_fee:cm?num($('f-car').value):null,flow_fee:el?num($('f-flow').value):null,public_fee:el?num($('f-pub').value):null,amount:num($('f-amount').value),
    due_date:$('f-due').value||null,photo:$('f-photo').value||null};
   if(!rec.period_end)return toast('請填「期間訖」');
   btn.disabled=true;btn.textContent='儲存中…';
